@@ -4,15 +4,12 @@
 
 Upload a CSV or Excel file, pick the column you want to predict, and DATAVIA takes it from there: it profiles the data, cleans it without leaking test information into training, trains several models side by side with cross-validation, and then shows *why* each model makes the predictions it does. When you're done, you can download a printable report and a ZIP with the cleaned data, the trained models and R scripts that reproduce every step outside the app.
 
-
-
 ---
 
 ## Contents
 
 - [Motivation](#motivation)
 - [What it does](#what-it-does)
-- [Screenshots](#screenshots)
 - [Getting started](#getting-started)
 - [Project structure](#project-structure)
 - [How the pipeline works](#how-the-pipeline-works)
@@ -44,16 +41,6 @@ The app is organised as a nine-step workflow. Each page unlocks once the previou
 | **Reports** | A self-contained HTML report, the export kit (ZIP) and a history of every training run in the session. |
 
 The data health check flags missing values, duplicate rows, constant columns, ID-like text columns and columns where more than 5% of values fall outside 1.5 × IQR. Each finding comes with a concrete suggestion, and ID-like columns are pre-selected for removal in the Preprocessing step.
-
-## Screenshots
-
-| Train & Compare | Explain AI |
-|---|---|
-| ![Training](docs/screenshots/training.png) | ![Explain](docs/screenshots/explain.png) |
-
-| Error Analysis | Dark mode |
-|---|---|
-| ![Errors](docs/screenshots/errors.png) | ![Dark mode](docs/screenshots/dark.png) |
 
 ## Getting started
 
