@@ -4,7 +4,7 @@
 
 Upload a CSV or Excel file, pick the column you want to predict, and DATAVIA takes it from there: it profiles the data, cleans it without leaking test information into training, trains several models side by side with cross-validation, and then shows *why* each model makes the predictions it does. When you're done, you can download a printable report and a ZIP with the cleaned data, the trained models and R scripts that reproduce every step outside the app.
 
-![Welcome screen](docs/screenshots/welcome.png)
+
 
 ---
 
