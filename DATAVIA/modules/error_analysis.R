@@ -159,3 +159,36 @@ safe_explain_prediction <- function(result, model_name, row = 1, dataset = "test
   explanation <- DALEX::predict_parts(explainer, new_observation = obs, type = "break_down")
   list(model = model_name, observation = obs, explanation = explanation, plot = plot(explanation))
 }
+
+transform_new_observation <- function(raw_values, prep) {
+  orig_preds <- prep$summary$original_predictors
+  params <- prep$preprocessing_parameters
+  df_one <- as.data.frame(raw_values, stringsAsFactors = FALSE)
+  for (col in orig_preds) {
+    if (!col %in% names(df_one) || is.na(df_one[[col]]) || identical(df_one[[col]], "")) df_one[[col]] <- params$imputation[[col]]
+  }
+  cat_cols <- names(params$encoding_levels)
+  num_cols <- setdiff(orig_preds, cat_cols)
+  for (col in num_cols) df_one[[col]] <- as.numeric(df_one[[col]])
+  for (col in cat_cols) {
+    val <- as.character(df_one[[col]])
+    lv <- params$encoding_levels[[col]]
+    if (!val %in% lv) val <- "__OTHER__"
+    df_one[[col]] <- factor(val, levels = lv)
+  }
+  out <- if (length(cat_cols) > 0) {
+    cbind(df_one[, num_cols, drop = FALSE], as.data.frame(stats::model.matrix(~ . - 1, data = df_one[, cat_cols, drop = FALSE]), check.names = FALSE))
+  } else df_one[, num_cols, drop = FALSE]
+  for (col in setdiff(names(prep$x_train), names(out))) out[[col]] <- 0
+  out <- out[, names(prep$x_train), drop = FALSE]
+  sc_mode <- prep$summary$scaling
+  if (!identical(sc_mode, "none") && length(params$scaling) > 0) {
+    for (col in names(params$scaling)) {
+      if (col %in% names(out)) {
+        sc <- params$scaling[[col]]
+        out[[col]] <- if (identical(sc_mode, "standard")) (out[[col]] - sc$center) / sc$scale else (out[[col]] - sc$min) / sc$range
+      }
+    }
+  }
+  out
+}
