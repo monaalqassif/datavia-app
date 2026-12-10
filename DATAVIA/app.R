@@ -945,7 +945,7 @@ bb_server_explain <- function(input, output, session, st) {
       v[i] <- paste(col, "=", round(orig, 2))
     }
     ex$variable <- v
-    p <- plot(st$local_xai$explanation)
+    p <- plot(ex)
     if (inherits(p, "ggplot")) { p <- p + bb_plot_theme(bb_theme_mode(input)) + ggplot2::theme(plot.margin = ggplot2::margin(12, 42, 12, 12)) }
     p
   })
