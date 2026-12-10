@@ -1,12 +1,3 @@
-
-# ============================================================
-# DATAVIA - Export Kit Module
-# Packs everything the platform produced into one ZIP so the user
-# can continue the work in their own code:
-#   cleaned data, settings, analysis tables, trained models,
-#   and ready-to-run R scripts that reproduce the pipeline.
-# ============================================================
-
 .kit_csv <- function(df, path) {
   if (is.null(df)) return(invisible(FALSE))
   utils::write.csv(as.data.frame(df), path, row.names = FALSE, fileEncoding = "UTF-8")
@@ -22,7 +13,6 @@
   paste0("c(", paste(sprintf("\"%s\"", gsub("\"", "\\\\\"", x)), collapse = ", "), ")")
 }
 
-# سكريبت تجهيز البيانات (مستقل تماماً عن المنصة)
 .kit_preprocess_script <- function(settings) {
   paste0(
     '# ============================================================
@@ -118,7 +108,6 @@ cat("Preprocessing done:", nrow(x_train), "train rows,", nrow(x_test), "test row
 ')
 }
 
-# سكريبت التدريب (بيدرب أفضل موديل بنفس الإعدادات)
 .kit_train_script <- function(task, algo, params, model_name) {
   p <- params
   num <- function(v, d) if (is.null(v)) d else v
@@ -229,9 +218,10 @@ head(pred)', '
 
 .kit_readme <- function(dataset_name, settings, has_models, best_name) {
   paste0(
-    '# DATAVIA Export Kit
-
-Dataset: ', dataset_name, '
+    '# DATAVIA Export Kit\n\n',
+    'Everything DATAVIA produced for this dataset, so the work can continue anywhere.\n',
+    'Unzip it, open R inside the folder, and run the scripts in code/ in order.\n\n',
+    'Dataset: ', dataset_name, '
 Exported: ', format(Sys.time(), "%Y-%m-%d %H:%M"), '
 Target: ', settings$target, '
 
@@ -259,7 +249,6 @@ they are already cleaned, encoded and scaled, with the target as the last column
 ')
 }
 
-# الدالة الرئيسية لبناء الـ ZIP
 build_export_kit <- function(zip_file, dataset_name, df, health, prep, settings, result = NULL) {
   root <- file.path(tempfile("datavia_"), "DATAVIA_Export_Kit")
   dirs <- file.path(root, c("data", "preprocessing", "analysis", "models", "code", "code/datavia_functions"))
@@ -267,14 +256,12 @@ build_export_kit <- function(zip_file, dataset_name, df, health, prep, settings,
   on.exit(unlink(dirname(root), recursive = TRUE), add = TRUE)
   f <- function(...) file.path(root, ...)
   has_models <- !is.null(result)
-  
-  # البيانات
+
   .kit_csv(df, f("data", "raw_data.csv"))
   .kit_csv(prep$train_data, f("data", "clean_train.csv"))
   .kit_csv(prep$test_data, f("data", "clean_test.csv"))
   .kit_csv(rbind(cbind(prep$train_data, split = "train"), cbind(prep$test_data, split = "test")), f("data", "clean_full.csv"))
-  
-  # الإعدادات وخطوات التنظيف
+
   .kit_json(settings, f("preprocessing", "settings.json"))
   .kit_json(prep$preprocessing_parameters, f("preprocessing", "parameters.json"))
   s <- prep$summary
@@ -291,8 +278,7 @@ build_export_kit <- function(zip_file, dataset_name, df, health, prep, settings,
     sprintf("Final feature count: %d", s$final_predictor_count),
     sprintf("Missing values remaining: %d", s$missing_values_remaining)
   ), f("preprocessing", "cleaning_log.txt"))
-  
-  # جداول التحليل
+
   try({
     ov <- data_overview(df); md <- missing_duplicates(df)
     .kit_csv(ov$data_types, f("analysis", "data_types.csv"))
@@ -302,8 +288,7 @@ build_export_kit <- function(zip_file, dataset_name, df, health, prep, settings,
     if (!is.null(cr)) utils::write.csv(round(cr$matrix, 4), f("analysis", "correlation_matrix.csv"))
     if (!is.null(health)) .kit_csv(do.call(rbind, lapply(health$findings, as.data.frame)), f("analysis", "health_findings.csv"))
   }, silent = TRUE)
-  
-  # الموديلات
+
   best_name <- NULL
   if (has_models) {
     comp <- compare_models(result)
@@ -317,18 +302,20 @@ build_export_kit <- function(zip_file, dataset_name, df, health, prep, settings,
     }
     saveRDS(result, f("models", "all_models.rds"))
     saveRDS(result$models[[best_name]], f("models", "best_model.rds"))
-    
+
     algo <- result$models[[best_name]]$algorithm
     writeLines(.kit_train_script(result$task, algo, result$models[[best_name]]$params, best_name), f("code", "02_train_model.R"))
     writeLines(.kit_use_model_script(best_name, result$task), f("code", "03_use_saved_models.R"))
   }
-  
+
   writeLines(.kit_preprocess_script(settings), f("code", "01_preprocess.R"))
-  fn_files <- list.files("functions", pattern = "\\.R$", full.names = TRUE)
+  fn_dir <- if (exists("bb_app_dir")) bb_app_dir else getwd()
+  fn_files <- list.files(file.path(fn_dir, "functions"), pattern = "\\.R$", full.names = TRUE)
+  helpers <- file.path(fn_dir, "helpers.R")
+  if (file.exists(helpers)) fn_files <- c(helpers, fn_files)
   if (length(fn_files)) file.copy(fn_files, f("code", "datavia_functions"), overwrite = TRUE)
   writeLines(.kit_readme(dataset_name, settings, has_models, best_name), f("README.md"))
-  
-  # الضغط
+
   if (requireNamespace("zip", quietly = TRUE)) {
     zip::zipr(zip_file, root)
   } else {
