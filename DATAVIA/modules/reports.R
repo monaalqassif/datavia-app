@@ -1,21 +1,11 @@
-
-# ============================================================
-# DATAVIA - Report Generator Module (Student 5)
-# Generates a standalone styled HTML Report.
-# Charts are drawn as pure HTML/SVG (no ggplot / png device),
-# so the report never fails because of a graphics error.
-# ============================================================
-
 .esc <- function(x) htmltools::htmlEscape(as.character(x))
 
-# تشغيل أي جزء من التقرير بأمان: لو حصل خطأ يظهر تنبيه بدل ما التقرير كله يقع
 .safe_section <- function(expr, label = "this section") {
   tryCatch(expr, error = function(e) {
     sprintf('<div class="callout warn">Could not build %s: %s</div>', .esc(label), .esc(conditionMessage(e)))
   })
 }
 
-# جدول HTML من الداتا
 .df_to_html_table <- function(df, max_rows = 25) {
   if (is.null(df) || nrow(df) == 0) return("<p><em>No data available.</em></p>")
   df <- utils::head(as.data.frame(df), max_rows)
@@ -32,7 +22,6 @@
          '</tr></thead><tbody>', paste(rows_html, collapse = ""), '</tbody></table></div>')
 }
 
-# رسم أعمدة أفقية بالـ HTML
 .html_bars <- function(labels, values, fmt = "%.4f", highlight = 1, note = NULL) {
   if (!length(values)) return("<p><em>No data available.</em></p>")
   rng <- max(abs(values), na.rm = TRUE); if (!is.finite(rng) || rng == 0) rng <- 1
@@ -45,7 +34,6 @@
          if (!is.null(note)) paste0('<p class="note">', .esc(note), '</p>') else "")
 }
 
-# مصفوفة الالتباس كجدول ملوّن
 .html_confusion <- function(result, model_name) {
   pt <- result$predictions$test[[model_name]]
   lv <- result$class_levels
@@ -64,7 +52,6 @@
          paste(body, collapse = ""), '</tbody></table></div>')
 }
 
-# Scatter (Actual vs Predicted) كـ SVG
 .svg_scatter <- function(actual, predicted, w = 640, h = 380) {
   ok <- is.finite(actual) & is.finite(predicted)
   actual <- actual[ok]; predicted <- predicted[ok]
@@ -83,54 +70,50 @@
           w, h, w, grid, sx(rng[1]), sy(rng[1]), sx(rng[2]), sy(rng[2]), pts, (w + pad) %/% 2, h - 6, h %/% 2, h %/% 2)
 }
 
-# دالة توليد التقرير النهائي الشامل
 generate_bb_report <- function(file_out, dataset_name, df, health, prep, result, focus_model) {
   ov <- data_overview(df)
   md <- missing_duplicates(df)
   comp <- compare_models(result)
-  is_cls <- result$task == "classification"
+  spec <- bb_resolve_task(result)
+  is_cls <- spec$is_class
   best_model <- if (!is.null(result$best_model_cv)) result$best_model_cv else comp$Model[1]
   chosen_model <- if (!is.null(focus_model) && length(focus_model) == 1 && nzchar(focus_model) &&
                       focus_model %in% names(result$models)) focus_model else best_model
-  
+
   overfit <- tryCatch(detect_overfitting(result), error = function(e) NULL)
-  if (!is.null(overfit) && !is_cls) names(overfit)[2] <- "Test_Train_RMSE_Ratio"
+  if (!is.null(overfit) && !is_cls) names(overfit)[2] <- spec$overfit_ratio_label
   overfit_msg <- if (!is.null(overfit) && any(overfit$Model == best_model)) overfit$Status[overfit$Model == best_model][1] else "Checked"
-  
+
   bi <- match(best_model, comp$Model)
   best_metric_text <- if (is_cls) {
     sprintf("Best Model: <strong>%s</strong> (Test Accuracy = %.2f%%, F1 = %.3f)", .esc(best_model), comp$Test_Accuracy[bi] * 100, comp$Test_F1[bi])
   } else {
     sprintf("Best Model: <strong>%s</strong> (Test RMSE = %.4f, R2 = %.4f)", .esc(best_model), comp$Test_RMSE[bi], comp$Test_R2[bi])
   }
-  
+
   imp <- tryCatch(get_feature_importance(result, chosen_model, dataset = "test", repeats = 5), error = function(e) NULL)
   top_feats <- if (!is.null(imp)) paste(utils::head(imp$Feature[!grepl("__OTHER__", imp$Feature)], 3), collapse = ", ") else "N/A"
-  
-  # 1) صحة البيانات
+
   health_html <- .safe_section({
     paste(vapply(health$findings, function(f) {
       sprintf('<div class="callout %s"><strong>%s</strong><br><span>%s</span><br><em>Advice: %s</em></div>',
               if (f$level == "warning") "warn" else "", .esc(f$title), .esc(f$explanation), .esc(f$advice))
     }, character(1)), collapse = "")
   }, "health findings")
-  
-  # 3) مقارنة الموديلات
-  metric <- if (is_cls) "Test_Accuracy" else "Test_RMSE"
+
+  metric <- spec$headline
   comp_chart <- .safe_section(
-    .html_bars(comp$Model, comp[[metric]], fmt = if (is_cls) "%.4f" else "%.4f",
+    .html_bars(comp$Model, comp[[metric]], fmt = "%.4f",
                highlight = bi, note = paste(metric, if (is_cls) "(higher is better)" else "(lower is better)")),
     "model comparison chart")
-  
-  # 4) أهم المتغيرات
+
   imp_chart <- .safe_section({
     if (is.null(imp)) "<p><em>Feature importance unavailable.</em></p>" else {
       top <- utils::head(imp[!grepl("__OTHER__", imp$Feature), , drop = FALSE], 12)
       .html_bars(top$Feature, top$Importance, fmt = "%.4f", note = "Permutation importance on the test set")
     }
   }, "feature importance chart")
-  
-  # 5) تحليل الأخطاء
+
   err_html <- .safe_section({
     if (is_cls) {
       paste0("<h3>Confusion Matrix (", .esc(chosen_model), ", test set)</h3>", .html_confusion(result, chosen_model),
@@ -140,7 +123,7 @@ generate_bb_report <- function(file_out, dataset_name, df, health, prep, result,
       paste0("<h3>Actual vs Predicted (", .esc(chosen_model), ", test set)</h3>", .svg_scatter(pt$actual, pt$predicted))
     }
   }, "error analysis")
-  
+
   s <- prep$summary
   prep_html <- paste0(
     '<div class="callout">Target: <strong>', .esc(result$target), '</strong> | Task: <strong>', toupper(result$task), '</strong><br>',
@@ -151,7 +134,7 @@ generate_bb_report <- function(file_out, dataset_name, df, health, prep, result,
     '<li>Encoded ', length(s$encoded_columns), ' text column(s)',
     if (length(s$encoded_columns)) paste0(': ', .esc(paste(s$encoded_columns, collapse = ", "))) else "", '</li>',
     '<li>Missing values remaining: ', s$missing_values_remaining, '</li></ul>')
-  
+
   html <- paste0(
     '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
     '<title>DATAVIA Report</title><style>',
@@ -183,7 +166,7 @@ generate_bb_report <- function(file_out, dataset_name, df, health, prep, result,
     '<div style="color:#5c5470;font-size:13px;">Interactive ML &amp; Explainable AI Report</div></div>',
     '<div style="font-size:12px;color:#5c5470;">Dataset: <strong>', .esc(dataset_name),
     '</strong><br>Generated: ', format(Sys.time(), "%Y-%m-%d %H:%M"), '</div></div>',
-    
+
     '<h2>1. Dataset Overview &amp; Data Health</h2><div class="grid">',
     '<div class="kpi"><div class="lbl">Rows</div><div class="val">', format(ov$rows, big.mark = ","), '</div></div>',
     '<div class="kpi"><div class="lbl">Columns</div><div class="val">', ov$columns, '</div></div>',
@@ -191,20 +174,20 @@ generate_bb_report <- function(file_out, dataset_name, df, health, prep, result,
     '<div class="kpi"><div class="lbl">Duplicates</div><div class="val">', md$duplicate_count, '</div></div>',
     '<div class="kpi"><div class="lbl">Health Score</div><div class="val">', health$score, '/100</div></div></div>',
     health_html,
-    
+
     '<h2>2. Preprocessing Summary</h2>', prep_html,
-    
+
     '<h2>3. Model Performance Comparison</h2>',
     '<div class="callout">', best_metric_text, '<br>Selected by cross-validation.</div>',
     comp_chart, .safe_section(.df_to_html_table(comp[, setdiff(names(comp), "Parameters"), drop = FALSE]), "comparison table"),
-    
+
     '<h2>4. Top Influencing Features (', .esc(chosen_model), ')</h2>',
     '<p>Top predictors: <strong>', .esc(top_feats), '</strong>.</p>', imp_chart,
-    
+
     '<h2>5. Error Analysis &amp; Overfitting Check</h2>',
     '<p>Overfitting status of ', .esc(best_model), ': <strong>', .esc(overfit_msg), '</strong>.</p>',
     .safe_section(.df_to_html_table(overfit), "overfitting table"), err_html,
-    
+
     '<h2>6. Final Recommendations</h2><ul>',
     '<li>Recommended model: <strong>', .esc(best_model), '</strong>.</li>',
     '<li>Key predictors to monitor: <strong>', .esc(top_feats), '</strong>.</li>',
@@ -212,7 +195,7 @@ generate_bb_report <- function(file_out, dataset_name, df, health, prep, result,
     '<li>Download the <strong>Export Kit</strong> from the Reports page to get the cleaned data, settings, and ready-to-run R code.</li>',
     '</ul></div></body></html>'
   )
-  
+
   writeLines(enc2utf8(html), file_out, useBytes = TRUE)
   invisible(file_out)
 }
