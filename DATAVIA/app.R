@@ -2,7 +2,8 @@
 
 options(shiny.maxRequestSize = 50 * 1024^2)
 #يعرف مكان الملف الاساسي ال التطبيق شغال منه
-bb_app_dir <- local({
+
+  bb_app_dir <- local({
   n <- sys.nframe()
   for (i in seq_len(n)) {
     f <- sys.frame(i)$ofile
@@ -10,6 +11,7 @@ bb_app_dir <- local({
   }
   getwd()
 })
+# التاكد من وجود المكتبات المطلوبه
 
 bb_require <- function(pkgs) {
   missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1))]
@@ -18,8 +20,10 @@ bb_require <- function(pkgs) {
   }
   invisible(TRUE)
 }
+# تجمع المكتبات في قاىمه واحده  مثل شايني لعمل تطبيق تفاعلي وربط الواجهة بالخلفيه و بوت سترات لتصميم الواجهة و جداول ورسوم تفاعليه 
 
 bb_require(c("shiny", "bslib", "DT", "plotly", "ggplot2", "DALEX", "htmltools", "readr", "readxl"))
+# بيحمل المكتبات
 
 library(shiny)
 library(bslib)
@@ -30,15 +34,26 @@ library(htmltools)
 library(readr)
 library(readxl)
 
+
+
+# داله تحمل ملفات ار الاخرى 
+
 bb_source <- function(...) {
   target <- parent.frame()
   for (rel in c(...)) source(file.path(bb_app_dir, rel), local = target)
 }
 
+
+# التطبيق بيحمل الملفات 
 bb_source( "functions/analysis.R", "functions/preprocessing.R", "functions/training.R", "functions/explainability.R",
   "modules/error_analysis.R", "modules/reports.R", "modules/export_kit.R"
 )
 
+
+
+
+
+# الالوان الرئيسيه  و الوضع الافتراضي 
 bb_palette <- function(theme_mode = "dark") {
   is_dark <- identical(theme_mode, "dark")
   list( text = if (is_dark) "#F8F7FC" else "#161224", grid = if (is_dark) "rgba(167,139,250,0.14)" else "rgba(124,58,237,0.12)",
@@ -49,8 +64,14 @@ bb_palette <- function(theme_mode = "dark") {
   )
 }
 
+
+       # تدرج الالوان 
 bb_ramp <- function(n, theme_mode = "dark") { grDevices::colorRampPalette(bb_palette(theme_mode)$ramp)(max(1, n)) }
 bb_split_colors <- function(theme_mode = "dark") { bb_palette(theme_mode)$ramp }
+
+
+
+       # تنسيق رسوم البيانيه بلوتلي
 plotly_bb_layout <- function(p, theme_mode = "dark", title_txt = NULL, l_margin = 40) {
   pal <- bb_palette(theme_mode)
   p |>
@@ -63,17 +84,27 @@ plotly_bb_layout <- function(p, theme_mode = "dark", title_txt = NULL, l_margin 
     plotly::config(displaylogo = FALSE, responsive = TRUE)
 }
 
+
+
+       # تحديد نوع الخط 
 bb_plot_family <- function() {
   fams <- tryCatch(names(grDevices::pdfFonts()$family), error = function(e) character())
   if ("Inter" %in% fams) "Inter" else ""
 }
 
+
+ # تنسيق رسوم ggplot2                  
 bb_plot_theme <- function(theme_mode = "dark") {
+  #تجيب الالوان و الخط المتاح 
   pal <- bb_palette(theme_mode)
   fam <- bb_plot_family()
   base <- if (nzchar(fam)) {
     ggplot2::element_text(family = fam, color = pal$text)
   } else { ggplot2::element_text(color = pal$text) }
+
+
+  
+  # يوحد شكل رسوم التطبيق 
   ggplot2::theme( plot.background = ggplot2::element_rect(fill = pal$bg, color = NA),
     panel.background = ggplot2::element_rect(fill = pal$bg, color = NA), panel.grid = ggplot2::element_line(color = pal$grid, linewidth = 0.4),
     axis.text = base, axis.text.x = base, axis.text.y = base, axis.title = ggplot2::element_text(colour = pal$text, size = 11.5, face = "bold"),
@@ -84,9 +115,17 @@ bb_plot_theme <- function(theme_mode = "dark") {
   )
 }
 
+
+
+
+ #تحديد نوع مهمه الماشيين وترتيب النماذج     
+                   # بتحدد هل المهمه كلاسيفيكيشن او لا 
 bb_task <- function(task) {
   cls <- identical(task, "classification")
   list( name = if (cls) "classification" else "regression", is_class = cls,
+
+       # المقياس المستخدم لترتيب النماذج 
+       # لو مقياس غير متاح او فيه قيم ناقصه يستخدم مقياس الاختبار البديل 
     rank = if (cls) "CV_Accuracy" else "CV_RMSE", rank_fallback = if (cls) "Test_Accuracy" else "Test_RMSE", headline = if (cls) "Test_Accuracy" else "Test_RMSE",
     splits = if (cls) c("Train_Accuracy", "CV_Accuracy", "Test_Accuracy") else c("Train_RMSE", "CV_RMSE", "Test_RMSE"),
     split_labels = if (cls) c("Train Acc", "CV Acc", "Test Acc") else c("Train RMSE", "CV RMSE", "Test RMSE"), axis = if (cls) "Accuracy" else "RMSE",
@@ -105,11 +144,14 @@ bb_task <- function(task) {
   )
 }
 
-bb_resolve_task <- function(result) bb_task(result$task)
 
+      # تحديد مواصفات المهمه من النتائج 
+bb_resolve_task <- function(result) bb_task(result$task)
+#  ترتب النتائج 
 bb_rank <- function(summary, task) {
   spec <- bb_task(task)
   metric <- spec$rank
+  # لو مقياس معين قيمه ناقصه تستخدم مقياس بديل 
   if (!metric %in% names(summary)) stop("Required evaluation metric not found: ", metric)
   if (all(is.na(summary[[metric]]))) metric <- spec$rank_fallback
   ordered <- summary[order(summary[[metric]], decreasing = spec$is_class), , drop = FALSE]
@@ -118,8 +160,13 @@ bb_rank <- function(summary, task) {
 }
 
 
+
+      # اختيار افضل موديل و بيتحدد بكروس فاليديشن اولا مش مجرد اختيار اعلي سكور 
 bb_best_model <- function(result) bb_rank(result$summary, result$task)$Model[1]
 
+
+
+      # رسم مقارنه ترين و تيست و سي في 
 bb_split_traces <- function(result, theme_mode = "dark") {
   spec <- bb_resolve_task(result)
   comp <- bb_rank(result$summary, result$task)
@@ -129,21 +176,33 @@ bb_split_traces <- function(result, theme_mode = "dark") {
   plotly_bb_layout(p, theme_mode) |> plotly::layout(barmode = "group", yaxis = list(title = spec$axis))
 }
 
+
+      #اداره حاله التطبيق و البيانات و حفظ الداتا في حاله تنقل المستخدم بين الصفحات  اولا  حاله التطبيق و عمل متغيرات تفاعليه في شايني
 bb_state <- function() {
   reactiveValues( raw_df = NULL, dataset_name = NULL, health = NULL, prep = NULL, result = NULL,
     active_page = "welcome", local_xai = NULL, local_pred_summary = NULL, prep_settings = NULL,
+
+
+                 # عمل جدول فارغ لحفظ نتائج التدريب
     history = data.frame(Run = integer(), Dataset = character(), Target = character(),
                          Task = character(), Best_Model = character(), Score = character(), Time = character(), stringsAsFactors = FALSE)
   )
 }
 
+
+
+      # معرفه المراحل المكتمله 
 bb_state_ready <- function(st) list(data = !is.null(st$raw_df), prep = !is.null(st$prep), result = !is.null(st$result))
 
+
+      # مسح التفسير المحلي في حاله تغيير المستخدم للموديل 
 bb_state_drop_local <- function(st) {
   st$local_xai <- NULL
   st$local_pred_summary <- NULL
 }
 
+
+       # مسح النتائج التابعه للبيانات القديمه 
 bb_state_drop_downstream <- function(st) {
   st$prep <- NULL
   st$prep_settings <- NULL
@@ -151,6 +210,8 @@ bb_state_drop_downstream <- function(st) {
   bb_state_drop_local(st)
 }
 
+
+       # تحميل داتا سيت جديده
 bb_state_load <- function(st, session, df, name) {
   st$raw_df <- df
   st$dataset_name <- name
@@ -162,6 +223,8 @@ bb_state_load <- function(st, session, df, name) {
   updateSelectInput(session, "prep_target", choices = cols, selected = cols[length(cols)])
 }
 
+
+  # حفظ نتائج البروسيسينج  بتحفظ المعالجه و الاعدادات و تمسح نتائج التدريب و التفسير القديمه لانها مبنيه علي نسخ بيانات سابقه و تحدد الموديلات المناسبه للداتا
 bb_state_set_prep <- function(st, session, prep, settings) {
   st$prep <- prep
   st$prep_settings <- settings
@@ -171,6 +234,9 @@ bb_state_set_prep <- function(st, session, prep, settings) {
   updateCheckboxGroupInput(session, "train_models_chk", choices = bb_default_models(prep), selected = bb_default_models(prep))
 }
 
+
+
+                    # حفظ نتائج التدريب  بتجيب  الموديلات المتدربه و احفضل موديل و بتحدث اختيار الموديل في ايرور و انالايزيز و تختار افضل موديل تلقائيا
 bb_state_set_result <- function(st, session, result) {
   st$result <- result
   bb_state_drop_local(st)
@@ -181,6 +247,8 @@ bb_state_set_result <- function(st, session, result) {
   updateNumericInput(session, "xai_row_id", max = nrow(result$data$x_test), value = 1)
 }
 
+
+                    # داله تضيف تجربه جديده للهيستوري
 bb_state_log_run <- function(st, result) {
   spec <- bb_resolve_task(result)
   best <- bb_best_model(result)
@@ -192,26 +260,40 @@ bb_state_log_run <- function(st, result) {
   best
 }
 
+
+                    # حفظ التنبؤ و التفسير 
 bb_state_set_prediction <- function(st, summary_html) { st$local_pred_summary <- summary_html }
 bb_state_set_local <- function(st, explanation) { st$local_xai <- explanation }
+
+
+                    # تحديد موديلات افتراضيه  و لو مش متحدد بتحاول تستنجه نمن عمود تارجت 
 bb_default_models <- function(prep, task = NULL) {
   tk <- if (is.null(task)) suggest_task_type(prep$y_train)$task else task
   models <- available_models(tk)$Model
   if (nrow(prep$x_train) > 5000) setdiff(models, "KNN") else models
 }
+
+                    # المكتبات الاضافيه للموديلات مثل مكتبات للرسوم و الخوارزميات 
 bb_ml_packages <- c("nnet", "rpart", "ranger", "e1071", "pROC", "zip")
 
 bb_missing_packages <- function(pkgs = bb_ml_packages) { pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)] }
+
+
+                    # تحديد الوضع اللوني 
 bb_theme_mode <- function(input) {
   if (is.null(input$app_theme) || !nzchar(input$app_theme)) "light" else input$app_theme
 }
 
+
+                    # حسابات تحليل الاخطاء و جوده البيانات  تكوين Confusion Matrix بتستقبل نتيجه التدريب و اسم الموديل و مجموعه بيانات افتراضيه  بتعمل مقارنه بين صفوف الفئات الحقيقيه و الاعمده المتوقعه
 bb_confusion <- function(result, model_name, dataset = "test") {
   pred_tbl <- result$predictions[[dataset]][[model_name]]
   lv <- result$class_levels
   table(Actual = factor(pred_tbl$actual, levels = lv), Predicted = factor(pred_tbl$predicted, levels = lv))
 }
 
+
+                    #  حساب المقاييس داله تحسب ال  اف ١ و بعض المقاييس الاخرى
 get_per_class_metrics <- function(result, model_name, dataset = "test") {
   cm <- bb_confusion(result, model_name, dataset)
   tp <- diag(cm)
@@ -223,6 +305,8 @@ get_per_class_metrics <- function(result, model_name, dataset = "test") {
   data.frame(Class = rownames(cm), Support = as.integer(actual_n), Precision = round(prec, 4), Recall = round(rec, 4), F1_Score = round(f1, 4), stringsAsFactors = FALSE)
 }
 
+
+                    # استخراج الاخطاء
 get_worst_errors <- function(result, model_name, dataset = "test", n = 15) {
   pred_tbl <- result$predictions[[dataset]][[model_name]]
   x_df <- result$data[[paste0("x_", dataset)]]
@@ -241,6 +325,7 @@ get_worst_errors <- function(result, model_name, dataset = "test", n = 15) {
   }
 }
 
+                    # حساب جوده البيانات  عدد الصفوف و الاعمده و القيم المكرره و الناقصه 
 compute_data_health <- function(df) {
   ov <- data_overview(df)
   md <- missing_duplicates(df)
@@ -248,11 +333,17 @@ compute_data_health <- function(df) {
   missing_pct <- if (total_cells > 0) (md$total_missing / total_cells) * 100 else 0
   dup_pct <- md$duplicate_percentage
 
+
+  #  بتحدد الاعمده اللي مش فيها قيم ناقصه 
   const_cols <- names(df)[vapply(df, function(col) length(unique(col[!is.na(col)])) <= 1, logical(1))]
+                                 
+    # بتحدد الاعمده اللي فيها عدد كبير من قيم مختلفه 
   high_card_cols <- names(df)[vapply(df, function(col) {
     !is.numeric(col) && length(unique(col[!is.na(col)])) > max(30, 0.5 * nrow(df))
   }, logical(1))]
 
+
+                                 # تحدد الاعمده اللي فيها نسبه ملحوظه من قيم متطرفه 
   outlier_cols <- names(df)[vapply(df, function(col) {
     if (!is.numeric(col)) return(FALSE)
     x <- col[is.finite(col)]
@@ -263,8 +354,12 @@ compute_data_health <- function(df) {
     mean(x < (q[1] - 1.5 * iqr) | x > (q[2] + 1.5 * iqr)) > 0.05
   }, logical(1))]
 
+
+                                 # حساب هيلز سكور  بيحسب جوده الداتا من ١٠٠
   score <- max(0, round(100 - min(35, missing_pct * 1.5) - min(20, dup_pct * 1.2) - min(20, length(const_cols) * 8) - min(25, length(high_card_cols) * 10)))
 
+
+                                 # تكوين رسائل تحذير و نصائح  بيحدد الاعمده اللي فيها قيم مفقوده  و يضيف عنصر جديد للقائمه  لو مفيش مشكله يضيف ان البيانات ممتازه 
   findings <- list()
   if (md$total_missing > 0) {
     miss_cols <- md$missing[md$missing$Missing_Count > 0, , drop = FALSE]
@@ -295,6 +390,7 @@ compute_data_health <- function(df) {
       explanation = paste("High unique values:", paste(utils::head(high_card_cols, 3), collapse = ", ")),
       advice = "Auto-selected in Preprocessing; consider dropping identifiers."
     )
+    # يرجع كل نتائج الفحص في قائمه واحده
   }
   if (length(findings) == 0) {
     findings[[1]] <- list( level = "good", title = "Dataset Health: Excellent (100%)",
@@ -306,12 +402,21 @@ compute_data_health <- function(df) {
        const_cols = const_cols, high_card_cols = high_card_cols, outlier_cols = outlier_cols, findings = findings)
 }
 
+
+
+
+
+                                 # زر التنقل بين الصفحات  الايدي اسم الصفحه ليبل اسم الظاهر للمستخدم و اكتق هل نشط حاليا ام لا 
 bb_nav_item <- function(id, label, active = FALSE) {
+  # ال اتش تي ام ال بيعمل زر و نسقته في سي اس اس 
   tags$button( type = "button", class = paste("bb-nav-btn", if (active) "active" else ""), `data-page` = id,
     onclick = sprintf("Shiny.setInputValue('nav_page', '%s', {priority: 'event'})", id), span(label)
   )
 }
 
+
+
+              # عمل الروبوت  بنعمل واجهة الروبوت و حاويه اتش تي ام ال الخاصه بيه و عمل الخواص الخاصه بيه اضافه متغيرات ليها 
 bb_robot <- function() {
   div( class = "bb-bot", div( id = "bb-robot", class = "bb-bot-rig", `data-face` = "happy", div( class = "bb-jumper", div( class = "bb-rig", div(class = "bb-halo"),
           div(class = "bb-zzz", `aria-hidden` = "true", div("z"), div("z"), div("z")), div(class = "bb-antenna"), div(
@@ -326,45 +431,53 @@ bb_robot <- function() {
   )
 }
 
+              # انشاء كارت موحد قابل لاعاده الاستخدام 
 bb_card <- function(title, brief, ..., extra_class = "") {
   div( class = paste("bb-card", extra_class), div(class = "bb-card-head", h4(class = "bb-card-title", title),
         div(class = "bb-card-brief", brief)), div(class = "bb-card-body", ...)
   )
 }
 
+              # انشاء جدول تفاعلي موحد  داله بتستقبل الداتا فريم و بتحدد الاعمده الرقميه 
 bb_dt <- function(df, page_len = 7, dom_str = "ftip") {
   num_cols <- vapply(df, is.numeric, logical(1))
   if (any(num_cols)) df[num_cols] <- lapply(df[num_cols], round, 3)
+  #بيحول الجدول لجدول تفاعلي بيخفي ارقام الصفوف و بيقلل المسافات جوا الجدول
   DT::datatable( df, rownames = FALSE, class = "compact stripe hover", options = list( pageLength = page_len,
       dom = dom_str, autoWidth = FALSE, columnDefs = list(list(className = "dt-left", targets = "_all"))
     )
   )
 }
 
+              # داله لانشاء بطاقه تعرض رقما او مؤشر مهم 
 kpi <- function(label, value, hint = NULL) {
   div(class = "bb-kpi-card", div(class = "bb-kpi-label", label), div(class = "bb-kpi-value", value), div(class = "bb-kpi-hint", hint %||% HTML("&nbsp;")))
 }
-
 kpi_row <- function(...) div(class = "bb-kpi-grid", ...)
 
+              
+# رسائل الحمايه و البتنبيهات  زي حمل داتا الاول 
 bb_guard <- function(msg) div(class = "bb-card", style = "text-align:center;padding:30px;", h4(msg))
 
 bb_insight <- function(txt, level = NULL) { div(class = paste("bb-insight-box", level %||% ""), txt) }
 bb_empty <- function(txt, pad = 18) { p(style = paste0("color:var(--bb-text-muted);padding:", pad, "px 0;"), txt) }
+
+              # كروت جوده الداتا 
 bb_health_cards <- function(health) {
   lapply(health$findings, function(f) {
+    # بتعمل كار ت و تضيف له نوع التنبيه حسب مستوي المشكله  و يعرض نصيحه مقترحه 
     div(class = paste("bb-insight-box", if (!is.null(f$level) && f$level %in% c("warning", "info")) f$level else ""),
         div(style = "font-weight:700;font-size:13.5px;", f$title), div(style = "font-size:12.5px;color:var(--bb-text-muted);margin-top:2px;", f$explanation),
         div(style = "font-size:12px;color:var(--bb-accent);margin-top:4px;font-weight:600;", paste("Advice:", f$advice)))
   })
 }
-
+# صفحات التطبيق و عناوينها 
 bb_pages <- c("welcome", "upload", "dashboard", "analysis", "prep", "training", "explain", "errors", "reports")
 
 bb_page_titles <- list( welcome = "Welcome", upload = "Upload Data", dashboard = "Dashboard",
   analysis = "Data Analysis", prep = "Preprocessing", training = "Train & Compare", explain = "Explain AI", errors = "Error Analysis", reports = "Reports"
 )
-
+# بناء الصفحات اولا 
 bb_page_welcome <- function() {
   div( class = "bb-landing", div( class = "bb-landing-hero", div( class = "bb-landing-copy", tags$h1(
           class = "bb-hero-display", "Clean it, train it, explain it", tags$br(), span(class = "bb-hl-shine", "Understand your model")
