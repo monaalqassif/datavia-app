@@ -477,6 +477,9 @@ bb_pages <- c("welcome", "upload", "dashboard", "analysis", "prep", "training", 
 bb_page_titles <- list( welcome = "Welcome", upload = "Upload Data", dashboard = "Dashboard",
   analysis = "Data Analysis", prep = "Preprocessing", training = "Train & Compare", explain = "Explain AI", errors = "Error Analysis", reports = "Reports"
 )
+
+
+         
 # بناء الصفحات اولا 
 bb_page_welcome <- function() {
   div( class = "bb-landing", div( class = "bb-landing-hero", div( class = "bb-landing-copy", tags$h1(
@@ -614,10 +617,14 @@ bb_page_reports <- function() {
   )
 }
 
+
+         # تجميع كل الصفحات في واجهة واحده 
 bb_ui <- function() {
   fluidPage( title = "DATAVIA — ML & XAI Platform", theme = bslib::bs_theme(version = 5), tags$head(
       tags$link(rel = "stylesheet", type = "text/css", href = "style.css?v=20"), tags$script(src = "scripts.js?v=21")
     ), tags$script(HTML("document.body.setAttribute('data-page', 'welcome');")), div(
+
+    #الحاويه اللتي تضم القائمه الجانبيه 
         class = "bb-shell sidebar-collapsed", id = "bb-shell-root", tags$aside( class = "bb-sidebar", div(class = "bb-brand",
             div(div(class = "bb-brand-title", "DATAVIA"), div(class = "bb-brand-sub", "Smart ML Studio"))),
         bb_nav_item("welcome", "Welcome", active = TRUE), bb_nav_item("upload", "Upload Data"),
@@ -631,6 +638,8 @@ bb_ui <- function() {
               actionButton("prev_step_btn", "←", class = "bb-icon-btn", title = "Previous step", `aria-label` = "Previous step"),
               actionButton("next_step_btn", "→", class = "bb-icon-btn", title = "Next step", `aria-label` = "Next step"),
               tags$button(type = "button", class = "bb-theme-toggle", onclick = "toggleBBTheme()", span(id = "bb-theme-label", "Light Mode")))
+
+          # انشاء منطقه الصفحات 
         ), div( class = "bb-content", div( id = "bb-page-wrapper", tabsetPanel( id = "main_tabs", type = "hidden",
               tabPanel("welcome", bb_page_welcome()), tabPanel("upload", bb_page_upload()),
               tabPanel("dashboard", bb_page_dashboard()), tabPanel("analysis", bb_page_analysis()),
@@ -644,6 +653,9 @@ bb_ui <- function() {
   )
 }
 
+
+
+         # تشغيل السيرفر  وده في شايني بيحدد ايه يحصل لما المستخدم يتفاعل مع الواجهة  اولا بيتاكد من المكتبات او لو حاجه ناقصه يحملها 
 bb_server_core <- function(input, output, session, st) {
 
   observe({
@@ -654,6 +666,8 @@ bb_server_core <- function(input, output, session, st) {
     }
   })
 
+
+  # تعريف حالات جاهزيه الصفحات و بيرجع ترو لو داتا مرفوعه 
   output$has_data <- reactive({ !is.null(st$raw_df) })
   output$has_prep <- reactive({ !is.null(st$prep) })
   output$has_result <- reactive({ !is.null(st$result) })
@@ -662,6 +676,8 @@ bb_server_core <- function(input, output, session, st) {
   outputOptions(output, "has_prep", suspendWhenHidden = FALSE)
   outputOptions(output, "has_result", suspendWhenHidden = FALSE)
 
+
+  # داله التنقل بين الصفحات 
   go_page <- function(pg) {
     st$active_page <- pg
     updateTabsetPanel(session, "main_tabs", selected = pg)
@@ -679,20 +695,22 @@ bb_server_core <- function(input, output, session, st) {
     if (!is.na(i) && i < length(bb_pages)) go_page(bb_pages[i + 1])
   })
 
+  # تحديث عنوان الصفحه 
   output$topbar_page_title <- renderUI({ bb_page_titles[[st$active_page]] %||% "DATAVIA" })
-
+# عرض الداتا و حجمها 
   output$topbar_dataset_badge <- renderUI({
     if (is.null(st$raw_df)) {
       span(class = "bb-badge-pill", "No dataset")
     } else { span(class = "bb-badge-pill", sprintf("%s (%s×%s)", st$dataset_name, format(nrow(st$raw_df), big.mark = ","), ncol(st$raw_df))) }
   })
 
+  # عرض في القائمه الجانبيه حاله المشروع 
   output$sidebar_pipeline_status <- renderUI({
     row <- function(ok, txt) { div(style = "margin-bottom:4px;", span(class = paste("bb-status-dot", if (ok) "ready" else "")), span(txt)) }
     ready <- bb_state_ready(st)
     div(class = "bb-pipeline-status", row(ready$data, "Data Loaded"), row(ready$prep, "Preprocessed"), row(ready$result, "Models Trained"))
   })
-
+# بعد رفع الملف  تتاكد انه موجود فعلا  و بتعمل مسار مؤقت  بتنسخ فيه الملف و بتحذفه بعد الانتهاء
   observeEvent(input$dataset_file, {
     req(input$dataset_file)
     ext <- tolower(tools::file_ext(input$dataset_file$name))
@@ -702,10 +720,13 @@ bb_server_core <- function(input, output, session, st) {
     tryCatch({
       bb_state_load(st, session, read_dataset(tmp), input$dataset_file$name)
       updateCheckboxInput(session, "prep_remove_dups", value = TRUE)
+      # بيفعل ازاله التكرارات التلقائيه 
       showNotification("Dataset loaded", type = "message")
     }, error = function(e) showNotification(conditionMessage(e), type = "error"))
   })
 
+
+    # داتا تجريبيه 
   observeEvent(input$demo_titanic, {
     tit <- as.data.frame(datasets::Titanic, stringsAsFactors = FALSE)
     tit <- tit[rep(seq_len(nrow(tit)), tit$Freq), c("Class", "Sex", "Age", "Survived")]
@@ -725,11 +746,15 @@ bb_server_core <- function(input, output, session, st) {
     updateSelectInput(session, "prep_target", selected = "Ozone")
   })
 
+
+    # تشغيل كروت داش بورد و ابلود  بيحسب الصفوف و الاعمده و التكرارات  
   output$dashboard_kpis <- renderUI({
     r <- if (is.null(st$raw_df)) 0 else nrow(st$raw_df)
     c <- if (is.null(st$raw_df)) 0 else ncol(st$raw_df)
     h <- if (is.null(st$health)) 0 else st$health$score
     if (is.null(st$result)) {
+
+      #لو في نتائج بيعرض النتيجه لافضل موديل 
       kpi_row(kpi("Rows", r), kpi("Columns", c), kpi("Health Score", paste0(h, "/100")), kpi("Best Model Score", "—", "Train models to see the winner"))
     } else {
       spec <- bb_resolve_task(st$result)
@@ -739,7 +764,7 @@ bb_server_core <- function(input, output, session, st) {
                    else round(top[[spec$headline]][1], 3), paste(spec$headline_label, top$Model[1])))
     }
   })
-
+ # لو في داتا بيعرض مشاكل الجوده و نصائح
   output$dashboard_chart_or_guide <- renderUI({
     if (is.null(st$result)) {
       p(style = "color:var(--bb-text-muted);", "Upload data and train 2+ models to see live rankings.")
@@ -755,7 +780,7 @@ bb_server_core <- function(input, output, session, st) {
     if (is.null(st$health)) p(style = "color:var(--bb-text-muted);", "No dataset loaded yet.")
     else bb_health_cards(st$health)
   })
-
+# بياكد ان في داتا و بيعرض الجداول 
   output$upload_overview_kpis <- renderUI({
     if (is.null(st$raw_df)) return(bb_empty("Upload a CSV/Excel file or start with a demo dataset."))
     ov <- data_overview(st$raw_df)
@@ -767,13 +792,13 @@ bb_server_core <- function(input, output, session, st) {
     req(st$raw_df)
     bb_dt(data_overview(st$raw_df)$data_types, page_len = 7, dom_str = "tp")
   })
-
+# معاينه الداتا و عرضها في جدول تفاعلي 
   output$upload_preview_tbl <- DT::renderDT({
     req(st$raw_df)
     bb_dt(utils::head(st$raw_df, 50), page_len = 7, dom_str = "ftip")
   })
 }
-
+# تشغيل صفحجه داتا اناليزيز فيها رساله الحمايه لو مرفعش داتا  و حساب القيم الناقصه و التكرارات 
 bb_server_analysis <- function(input, output, session, st) {
   output$analysis_guard <- renderUI({ if (is.null(st$raw_df)) bb_guard("Upload a dataset first.") })
 
@@ -812,10 +837,10 @@ bb_server_analysis <- function(input, output, session, st) {
     if (is.null(p)) plotly_bb_layout(plotly::plot_ly(), bb_theme_mode(input)) else p
   })
 }
-
+# تشغيل صفحه بروسيسينج  منع معالجه قبل رفع الداتا  و يتاكد ان داتا و تارجيت موجودين 
 bb_server_prep <- function(input, output, session, st) {
   output$prep_guard <- renderUI({ if (is.null(st$raw_df)) bb_guard("Upload a dataset first.") })
-
+# تشغيل المعالجه عند الضغط علي الزر 
   observeEvent(list(st$raw_df, input$prep_target), {
     req(st$raw_df, input$prep_target)
     preds <- setdiff(names(st$raw_df), input$prep_target)
@@ -864,7 +889,7 @@ bb_server_prep <- function(input, output, session, st) {
     bb_dt(utils::head(st$prep$train_data, 25), page_len = 6, dom_str = "tp")
   })
 }
-
+# تشغيل صفحه ترين و مقارنه  ولو عدد الصفو،ف فوق ٥٠٠٠ ال كي ان ان تظهر ليها رساله تحذير
 bb_server_training <- function(input, output, session, st) {
   output$train_guard <- renderUI({ if (is.null(st$prep)) bb_guard("Complete Preprocessing first.") })
 
@@ -952,7 +977,7 @@ bb_server_training <- function(input, output, session, st) {
     bb_dt(bb_rank(st$result$summary, st$result$task), page_len = 8, dom_str = "tip")
   })
 }
-
+# تشغيل صفحه ال ai مسح التفسير القديم عند تحديد الاختيارات و التاكد من وجود موديلات مدربه  و تحديث رقم الصف 
 bb_server_explain <- function(input, output, session, st) {
   output$xai_guard <- renderUI({ if (is.null(st$result)) bb_guard("Train models first.") })
 
@@ -1063,7 +1088,7 @@ bb_server_explain <- function(input, output, session, st) {
     p
   })
 }
-
+# تشغيل صفحه الايرور 
 bb_server_errors <- function(input, output, session, st) {
   output$err_guard <- renderUI({ if (is.null(st$result)) bb_guard("Train models first.") })
 
@@ -1123,7 +1148,7 @@ bb_server_errors <- function(input, output, session, st) {
     bb_dt(w, page_len = 6, dom_str = "tp")
   })
 }
-
+# صفحه ريبورت  انشاء اسم موحد للملفات  و  تحديد هل التقرير جاهز للتنزيل  و انشاءه و تنزيله 
 bb_server_reports <- function(input, output, session, st) {
   kit_name <- function() { paste0("DATAVIA_", tools::file_path_sans_ext(gsub("[^A-Za-z0-9_.-]+", "_", st$dataset_name %||% "Data"))) }
 
@@ -1202,8 +1227,9 @@ bb_server_reports <- function(input, output, session, st) {
 
   output$exp_history_tbl <- DT::renderDT({ bb_dt(st$history, page_len = 7, dom_str = "tp") })
 }
-
+# تجميع و ظائف السيرفر و تشغيل التطبيق  ودي الداله اللي شايني هيستخدمها ك سيرفر 
 bb_server <- function(input, output, session) {
+  # بينشئ حاله مستقله للجلسه الحاليه و يحفظ البيانات و النتائج و الاختيارات  و يشغل الصفحات 
   st <- bb_state()
   bb_server_core(input, output, session, st)
   bb_server_analysis(input, output, session, st)
@@ -1213,5 +1239,5 @@ bb_server <- function(input, output, session) {
   bb_server_errors(input, output, session, st)
   bb_server_reports(input, output, session, st)
 }
-
+# تشغيل التطبيق بالكامل
 shiny::shinyApp(ui = bb_ui(), server = bb_server)
