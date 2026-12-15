@@ -1,7 +1,7 @@
 `%||%` <- function(a, b) if (is.null(a)) b else a
 
 options(shiny.maxRequestSize = 50 * 1024^2)
-
+#يعرف مكان الملف الاساسي ال التطبيق شغال منه
 bb_app_dir <- local({
   n <- sys.nframe()
   for (i in seq_len(n)) {
